@@ -1,0 +1,27 @@
+previewId: "local"
+revision: "dev"
+replicas: 1
+
+image:
+  repository: preview-demo
+  tag: "local"
+  pullPolicy: IfNotPresent
+
+namespace:
+  create: false
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
+
+ingress:
+  enabled: false
+  className: traefik
+  host: ""
+
+networkPolicy:
+  enabled: true

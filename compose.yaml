@@ -1,0 +1,25 @@
+services:
+  preview-controller:
+    build: .
+    command: ["python", "-m", "preview.controller"]
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      SEED_DEMO: "1"
+    ports:
+      - "127.0.0.1:${PREVIEW_PORT:-8082}:8080"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s

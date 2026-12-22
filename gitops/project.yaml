@@ -1,0 +1,27 @@
+# Apply only on a dedicated preview cluster; this is an operator-owned policy.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: previews
+  namespace: argocd
+spec:
+  description: Ephemeral previews from the trusted base branch
+  sourceRepos:
+    - https://github.com/luizmiguelsl/gitops-preview-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: preview-pr-*
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ResourceQuota
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy

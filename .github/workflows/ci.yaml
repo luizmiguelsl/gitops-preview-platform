@@ -1,0 +1,75 @@
+name: CI and trusted preview image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Test local lifecycle
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+      - name: Lint and render Helm chart
+        run: |
+          helm lint helm/preview
+          helm template preview-pr-42 helm/preview --namespace preview-pr-42 \
+            --set namespace.create=true --set ingress.enabled=true \
+            --set-string ingress.host=pr-42.preview.example.test >/dev/null
+      - name: Compose smoke test
+        run: |
+          docker compose config --quiet
+          docker compose up --build -d --wait --wait-timeout 90
+          bash scripts/smoke.sh
+      - name: Bring down local lab
+        if: always()
+        run: docker compose down --remove-orphans
+
+  publish-preview:
+    # A fork never gets package-write credentials. Maintainers label only
+    # same-repository PRs from collaborators trusted to modify workflow code.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'preview-approved')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Build image for the exact PR head
+        env:
+          REPOSITORY: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          REVISION: ${{ github.event.pull_request.head.sha }}
+        run: |
+          IMAGE="ghcr.io/${REPOSITORY,,}:pr-${PR}-${REVISION}"
+          docker build --label "org.opencontainers.image.source=https://github.com/${REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${REVISION}" \
+            --tag "$IMAGE" .
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: Push to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker logout ghcr.io

@@ -1,0 +1,64 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: pull-request-previews
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - pullRequest:
+        github:
+          owner: luizmiguelsl
+          repo: gitops-preview-platform
+          labels: ["preview-approved"]
+        requeueAfterSeconds: 180
+  syncPolicy:
+    applicationsSync: sync
+    preserveResourcesOnDeletion: false
+  template:
+    metadata:
+      name: 'preview-pr-{{.number}}'
+    spec:
+      project: previews
+      source:
+        # Only the reviewed chart from main is deployed, never the PR's chart.
+        repoURL: https://github.com/luizmiguelsl/gitops-preview-platform.git
+        targetRevision: main
+        path: helm/preview
+        helm:
+          parameters:
+            - name: image.repository
+              value: ghcr.io/luizmiguelsl/gitops-preview-platform
+            - name: image.tag
+              value: 'pr-{{.number}}-{{.head_sha}}'
+              forceString: true
+            - name: previewId
+              value: '{{.number}}'
+              forceString: true
+            - name: revision
+              value: '{{.head_sha}}'
+              forceString: true
+            - name: namespace.create
+              value: "true"
+            - name: ingress.enabled
+              value: "true"
+            - name: ingress.className
+              value: traefik
+            - name: ingress.host
+              value: 'pr-{{.number}}.preview.example.test'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'preview-pr-{{.number}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+        retry:
+          limit: 8
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m
